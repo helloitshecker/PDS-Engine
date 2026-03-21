@@ -11,7 +11,7 @@ static HANDLE g_console = nullptr;
 void PLogCreate() {
     AllocConsole();
 
-    FILE* f;    
+    FILE* f;
     freopen_s(&f, "CONOUT$", "w", stdout);
     freopen_s(&f, "CONOUT$", "w", stderr);
 

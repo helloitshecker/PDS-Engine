@@ -8,6 +8,8 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(BUILD_SHARED_LIBS ON)
 
+find_package(Vulkan REQUIRED)
+
 include_directories(${CMAKE_SOURCE_DIR})
 
 add_library(Engine STATIC
@@ -20,11 +22,16 @@ add_library(Engine STATIC
         Engine/Core/Renderer/Renderer.hpp
         Engine/Core/Logger/Logger.cpp
         Engine/Core/Logger/Logger.hpp
+        Engine/Core/Filesystem/Filesystem.cpp
+        Engine/Core/Filesystem/Filesystem.hpp
+        Engine/Shader/GLSL/Compiler.cpp
+        Engine/Shader/GLSL/Compiler.hpp
 )
 
 add_executable(Test WIN32
     Test/Test.cpp
 )
 
+target_link_libraries(Engine PUBLIC Vulkan::Vulkan PRIVATE ${Vulkan_INCLUDE_DIR}/../Lib/shaderc_shared.lib)
 target_link_libraries(Test PUBLIC Engine)
 target_link_options(Test PRIVATE "/ENTRY:mainCRTStartup")
