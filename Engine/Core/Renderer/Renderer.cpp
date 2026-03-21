@@ -29,6 +29,149 @@ static VkShaderModule PDS_LoadShader(const PRenderer* renderer, const PShaderByt
 
 // Defs
 
+static u32 PDS_FindMemoryType(PRenderer* renderer, u32 type_filter, VkMemoryPropertyFlags props) {
+    VkPhysicalDeviceMemoryProperties mem_props;
+    vkGetPhysicalDeviceMemoryProperties(renderer->physical_device, &mem_props);
+
+    for (u32 i = 0; i < mem_props.memoryTypeCount; i++) {
+        if ((type_filter & (1 << i)) &&
+            (mem_props.memoryTypes[i].propertyFlags & props) == props) {
+            return i;
+            }
+    }
+
+    PLOG_ERROR("Failed to find memory type");
+    return 0;
+}
+
+static bool PDS_CreateUniformBuffer(PRenderer* renderer) {
+
+    const VkBufferCreateInfo buffer = {
+        .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
+        .size = sizeof(PUniformBuffer),
+        .usage = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
+        .sharingMode = VK_SHARING_MODE_EXCLUSIVE
+    };
+
+    vkCreateBuffer(renderer->device, &buffer, nullptr, &renderer->uniform_buffer);
+
+    VkMemoryRequirements mem_req;
+    vkGetBufferMemoryRequirements(renderer->device, renderer->uniform_buffer, &mem_req);
+
+    const VkMemoryAllocateInfo alloc = {
+        .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
+        .allocationSize = mem_req.size,
+        .memoryTypeIndex = PDS_FindMemoryType(
+            renderer,
+            mem_req.memoryTypeBits,
+            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT
+        )
+    };
+
+    vkAllocateMemory(renderer->device, &alloc, nullptr, &renderer->uniform_memory);
+    vkBindBufferMemory(renderer->device, renderer->uniform_buffer, renderer->uniform_memory, 0);
+
+    return true;
+}
+
+static bool PDS_CreateDescriptor(PRenderer* renderer) {
+
+    const VkDescriptorSetLayoutBinding binding = {
+        .binding = 0,
+        .descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
+        .descriptorCount = 1,
+        .stageFlags = VK_SHADER_STAGE_VERTEX_BIT
+    };
+
+    const VkDescriptorSetLayoutCreateInfo layout = {
+        .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
+        .bindingCount = 1,
+        .pBindings = &binding
+    };
+
+    vkCreateDescriptorSetLayout(renderer->device, &layout, nullptr, &renderer->descriptor_layout);
+
+    const VkDescriptorPoolSize pool_size = {
+        .type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
+        .descriptorCount = 1
+    };
+
+    const VkDescriptorPoolCreateInfo pool = {
+        .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
+        .pNext = nullptr,
+        .flags = 0,
+        .maxSets = 1,
+        .poolSizeCount = 1,
+        .pPoolSizes = &pool_size
+    };
+
+    vkCreateDescriptorPool(renderer->device, &pool, nullptr, &renderer->descriptor_pool);
+
+    const VkDescriptorSetAllocateInfo alloc = {
+        .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
+        .descriptorPool = renderer->descriptor_pool,
+        .descriptorSetCount = 1,
+        .pSetLayouts = &renderer->descriptor_layout
+    };
+
+    vkAllocateDescriptorSets(renderer->device, &alloc, &renderer->descriptor_set);
+
+    const VkDescriptorBufferInfo buffer_info = {
+        .buffer = renderer->uniform_buffer,
+        .range = sizeof(PUniformBuffer)
+    };
+
+    const VkWriteDescriptorSet write = {
+        .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+        .dstSet = renderer->descriptor_set,
+        .dstBinding = 0,
+        .descriptorCount = 1,
+        .descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
+        .pBufferInfo = &buffer_info
+    };
+
+    vkUpdateDescriptorSets(renderer->device, 1, &write, 0, nullptr);
+
+    return true;
+}
+
+static bool PDS_CreateVertexBuffer(PRenderer* renderer, PVertex* vertices, u32 count) {
+
+    renderer->mesh.vertex_count = count;
+
+    const VkBufferCreateInfo buffer = {
+        .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
+        .size = sizeof(PVertex) * count,
+        .usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
+        .sharingMode = VK_SHARING_MODE_EXCLUSIVE
+    };
+
+    vkCreateBuffer(renderer->device, &buffer, nullptr, &renderer->mesh.vertex_buffer);
+
+    VkMemoryRequirements mem_req;
+    vkGetBufferMemoryRequirements(renderer->device, renderer->mesh.vertex_buffer, &mem_req);
+
+    const VkMemoryAllocateInfo alloc = {
+        .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
+        .allocationSize = mem_req.size,
+        .memoryTypeIndex = PDS_FindMemoryType(
+            renderer,
+            mem_req.memoryTypeBits,
+            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT
+        )
+    };
+
+    vkAllocateMemory(renderer->device, &alloc, nullptr, &renderer->mesh.vertex_memory);
+    vkBindBufferMemory(renderer->device, renderer->mesh.vertex_buffer, renderer->mesh.vertex_memory, 0);
+
+    void* data;
+    vkMapMemory(renderer->device, renderer->mesh.vertex_memory, 0, buffer.size, 0, &data);
+    memcpy(data, vertices, buffer.size);
+    vkUnmapMemory(renderer->device, renderer->mesh.vertex_memory);
+
+    return true;
+}
+
 static bool PDS_RendererCreateInstance(PRenderer* renderer) {
     VkApplicationInfo app = {};
     app.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO;
@@ -259,7 +402,9 @@ static bool PDS_RendererCreateSwapchain(PRenderer* renderer) {
     create.sType = VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR;
     create.surface = renderer->surface;
 
-    create.minImageCount = caps.minImageCount + 1;
+    if (caps.maxImageCount > 0 && create.minImageCount > caps.maxImageCount) {
+        create.minImageCount = caps.maxImageCount;
+    }
     create.imageFormat = surface_format.format;
     create.imageColorSpace = surface_format.colorSpace;
     create.imageExtent = renderer->swapchain_extent;
@@ -397,8 +542,34 @@ static bool PDS_RendererCreatePipeline(PRenderer* renderer) {
     stages[1].module = frag;
     stages[1].pName = "main";
 
-    VkPipelineVertexInputStateCreateInfo vertex = {};
-    vertex.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
+    VkVertexInputBindingDescription binding = {
+        .binding = 0,
+        .stride = sizeof(PVertex),
+        .inputRate = VK_VERTEX_INPUT_RATE_VERTEX
+    };
+
+    VkVertexInputAttributeDescription attributes[2] = {
+        {
+            .location = 0,
+            .binding = 0,
+            .format = VK_FORMAT_R32G32B32_SFLOAT,
+            .offset = offsetof(PVertex, position)
+        },
+        {
+            .location = 1,
+            .binding = 0,
+            .format = VK_FORMAT_R32G32B32_SFLOAT,
+            .offset = offsetof(PVertex, normal)
+        }
+    };
+
+    VkPipelineVertexInputStateCreateInfo vertex = {
+        .sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO,
+        .vertexBindingDescriptionCount = 1,
+        .pVertexBindingDescriptions = &binding,
+        .vertexAttributeDescriptionCount = 2,
+        .pVertexAttributeDescriptions = attributes
+    };
 
     VkPipelineInputAssemblyStateCreateInfo assembly = {};
     assembly.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
@@ -438,8 +609,11 @@ static bool PDS_RendererCreatePipeline(PRenderer* renderer) {
     blend_state.attachmentCount = 1;
     blend_state.pAttachments = &blend;
 
-    VkPipelineLayoutCreateInfo layout = {};
-    layout.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+    VkPipelineLayoutCreateInfo layout = {
+        .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
+        .setLayoutCount = 1,
+        .pSetLayouts = &renderer->descriptor_layout
+    };
 
     vkCreatePipelineLayout(renderer->device, &layout, nullptr, &renderer->pipeline_layout);
 
@@ -510,7 +684,17 @@ PRenderer *PRendererCreate(const PRendererCreateInfo *info) {
     RETURN_NULLPTR_IF_FAILED(PDS_RendererCreateSwapchain(renderer));
     RETURN_NULLPTR_IF_FAILED(PDS_RendererCreateCommands(renderer));
     RETURN_NULLPTR_IF_FAILED(PDS_RendererCreateSync(renderer));
+    RETURN_NULLPTR_IF_FAILED(PDS_CreateUniformBuffer(renderer));
+    RETURN_NULLPTR_IF_FAILED(PDS_CreateDescriptor(renderer));
     RETURN_NULLPTR_IF_FAILED(PDS_RendererCreatePipeline(renderer));
+
+    PVertex triangle[] = {
+        {{0.0f, -0.5f, 0.0f}, {0,0,1}},
+        {{0.5f,  0.5f, 0.0f}, {0,0,1}},
+        {{-0.5f, 0.5f, 0.0f}, {0,0,1}},
+    };
+
+    PDS_CreateVertexBuffer(renderer, triangle, 3);
 
     return renderer;
 }
@@ -527,6 +711,15 @@ void PRendererDestroy(PRenderer* renderer) {
     if (renderer->pipeline) {
         vkDestroyPipeline(renderer->device, renderer->pipeline, nullptr);
     }
+
+    vkDestroyBuffer(renderer->device, renderer->uniform_buffer, nullptr);
+    vkFreeMemory(renderer->device, renderer->uniform_memory, nullptr);
+
+    vkDestroyBuffer(renderer->device, renderer->mesh.vertex_buffer, nullptr);
+    vkFreeMemory(renderer->device, renderer->mesh.vertex_memory, nullptr);
+
+    vkDestroyDescriptorPool(renderer->device, renderer->descriptor_pool, nullptr);
+    vkDestroyDescriptorSetLayout(renderer->device, renderer->descriptor_layout, nullptr);
 
     if (renderer->pipeline_layout) {
         vkDestroyPipelineLayout(renderer->device, renderer->pipeline_layout, nullptr);
@@ -645,7 +838,22 @@ void PRendererDraw(PRenderer* renderer) {
     vkCmdBeginRendering(cmd, &rendering);
 
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, renderer->pipeline);
-    vkCmdDraw(cmd, 3, 1, 0, 0);
+
+    VkDeviceSize offsets[] = {0};
+    vkCmdBindVertexBuffers(cmd, 0, 1, &renderer->mesh.vertex_buffer, offsets);
+
+    vkCmdBindDescriptorSets(
+        cmd,
+        VK_PIPELINE_BIND_POINT_GRAPHICS,
+        renderer->pipeline_layout,
+        0,
+        1,
+        &renderer->descriptor_set,
+        0,
+        nullptr
+    );
+
+    vkCmdDraw(cmd, renderer->mesh.vertex_count, 1, 0, 0);
 
     vkCmdEndRendering(cmd);
 
@@ -678,6 +886,16 @@ void PRendererDraw(PRenderer* renderer) {
     const VkSemaphore wait[] = { renderer->image_available };
     const VkPipelineStageFlags stage[] = { VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT };
     const VkSemaphore signal[] = { renderer->render_finished };
+
+    PUniformBuffer ubo = {};
+    for (int i = 0; i < 16; i++) {
+        ubo.mvp[i] = (i % 5 == 0) ? 1.0f : 0.0f;
+    }
+
+    void* data;
+    vkMapMemory(renderer->device, renderer->uniform_memory, 0, sizeof(ubo), 0, &data);
+    memcpy(data, &ubo, sizeof(ubo));
+    vkUnmapMemory(renderer->device, renderer->uniform_memory);
 
     const VkSubmitInfo submit = {
         .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,

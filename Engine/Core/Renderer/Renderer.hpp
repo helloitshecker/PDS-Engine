@@ -8,6 +8,21 @@
 #define VK_USE_PLATFORM_WIN32_KHR
 #include <vulkan/vulkan.h>
 
+struct PVertex {
+    f32 position[3];
+    f32 normal[3];
+};
+
+struct PMesh {
+    VkBuffer vertex_buffer;
+    VkDeviceMemory vertex_memory;
+    u32 vertex_count;
+};
+
+struct PUniformBuffer {
+    f32 mvp[16];
+};
+
 struct PRenderer {
     PWindow* window;
     PMemoryArena* memory_arena;
@@ -45,6 +60,15 @@ struct PRenderer {
 
     PFN_vkCmdBeginRendering vkCmdBeginRendering;
     PFN_vkCmdEndRendering   vkCmdEndRendering;
+
+    VkDescriptorSetLayout descriptor_layout;
+    VkDescriptorPool descriptor_pool;
+    VkDescriptorSet descriptor_set;
+
+    VkBuffer uniform_buffer;
+    VkDeviceMemory uniform_memory;
+
+    PMesh mesh;
 };
 
 struct PRendererCreateInfo {
