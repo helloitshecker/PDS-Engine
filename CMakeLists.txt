@@ -23,6 +23,7 @@ add_library(Engine STATIC
         Engine/renderer/Renderer.hpp
         Engine/Core/Logger.cpp
         Engine/Core/Logger.hpp
+        Engine/Core/Asserts.hpp
         Engine/platform/Filesystem.cpp
         Engine/platform/Filesystem.hpp
         Engine/Shader/GLSL/Compiler.cpp
