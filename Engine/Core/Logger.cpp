@@ -5,7 +5,7 @@ namespace PDE {
         switch(level){
 
             case LogLevel::INFO:
-                std::fprintf(stdout,"\033[92m[INFO ]\033[0m %s\n",message);
+                std::fprintf(stdout,"\033[92m[INFO]\033[0m %s\n",message);
                 break;
 
             case LogLevel::DEBUG:
@@ -13,7 +13,7 @@ namespace PDE {
                 break;
 
             case LogLevel::WARN:
-                std::fprintf(stdout,"\033[93m[WARN ]\033[0m %s\n",message);
+                std::fprintf(stdout,"\033[93m[WARN]\033[0m %s\n",message);
                 break;
 
             case LogLevel::ERROR:

@@ -6,6 +6,7 @@ set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_C_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_C_STANDARD_REQUIRED ON)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 set(BUILD_SHARED_LIBS ON)
 
 find_package(Vulkan REQUIRED)
@@ -30,8 +31,13 @@ add_library(Engine STATIC
         Engine/Shader/GLSL/Compiler.hpp
 )
 
+target_link_libraries(Engine PUBLIC 
+    Vulkan::Vulkan
+    SDL3::SDL3-shared
+)
+
 add_executable(Test
     Test/Test.cpp
 )
 
-target_link_libraries(Test PUBLIC Engine)
+target_link_libraries(Test PRIVATE Engine)
